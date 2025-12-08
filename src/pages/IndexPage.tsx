@@ -30,7 +30,7 @@ const BASE_EXISTENCIAS_URL =
 function getPisoStatus(item: ItemInv): PisoStatus {
   if (Number(item.existencia) === 0) return "red";
   // Si quieres un "amarillo" podrías meter un umbral fijo aquí
-  // por ejemplo: if (item.existencia > 0 && item.existencia <= 5) return "yellow";
+  // ej: if (Number(item.existencia) > 0 && Number(item.existencia) <= 5) return "yellow";
   return "green";
 }
 
@@ -48,7 +48,7 @@ function getStatusColorClass(status: PisoStatus): string {
 
 // Diferencia: máximo (usuario) - existencia
 function getDiferenciaColor(diferencia: number): string {
-  if (diferencia < 0) return "text-gray-600 font-semibold"; // existencia > máximo
+  if (diferencia < 0) return "text-yellow-600 font-semibold"; // existencia > máximo
   if (diferencia === 0) return "text-green-600 font-semibold"; // en el máximo
   return "text-red-600 font-bold"; // falta producto para llegar al máximo
 }
@@ -62,10 +62,9 @@ function usePersistedMaximos() {
       const raw = window.localStorage.getItem(MAXIMOS_STORAGE_KEY);
       if (!raw) return {};
       const parsed = JSON.parse(raw) as Record<string, number>;
-      const normalized: Record<number, number> = {};
+      const normalized: Record<string, number> = {};
       Object.entries(parsed).forEach(([k, v]) => {
-        const numKey = Number(k);
-        if (!Number.isNaN(numKey)) normalized[numKey] = v;
+        normalized[k] = v;
       });
       return normalized;
     } catch {
@@ -82,13 +81,25 @@ function usePersistedMaximos() {
     }
   }, [maximos]);
 
-  const updateMaximo = (cod: string, value: string) => {
-    const num = parseInt(value, 10);
+  const updateMaximo = (key: string, value: string) => {
+    const num = parseFloat(value);
     if (Number.isNaN(num) || num < 0) return;
-    setMaximos((prev) => ({ ...prev, [cod]: num }));
+    setMaximos((prev) => ({ ...prev, [key]: num }));
   };
 
-  return { maximos, updateMaximo };
+  // Setear un máximo global para una lista de items (ya filtrados por sucursal)
+  const setGlobalMaximosForItems = (items: ItemInv[], value: number) => {
+    setMaximos((prev) => {
+      const updated = { ...prev };
+      items.forEach((item) => {
+        const key = `${item.cod_suc}-${item.maestro}`;
+        updated[key] = value;
+      });
+      return updated;
+    });
+  };
+
+  return { maximos, updateMaximo, setGlobalMaximosForItems };
 }
 
 // --- 4. COMPONENTE PRINCIPAL ---
@@ -96,6 +107,9 @@ function usePersistedMaximos() {
 export function IndexPage() {
   const { isOpen, onOpen, onOpenChange } = useDisclosure();
   const [selectedSuc, setSelectedSuc] = useState<string>("");
+
+  // input del máximo general (visible)
+  const [globalMaxInput, setGlobalMaxInput] = useState<string>("");
 
   // URL dinámica según sucursal seleccionada
   const inventarioUrl = useMemo(() => {
@@ -107,9 +121,20 @@ export function IndexPage() {
     dataInventario: realInventarioData,
     loading,
     error,
-  } = useFetchInventario(inventarioUrl);
+  } = useFetchInventario(inventarioUrl, { autoRefresh: true, interval: 80000 });
 
-  const { maximos, updateMaximo } = usePersistedMaximos();
+  const { maximos, updateMaximo, setGlobalMaximosForItems } =
+    usePersistedMaximos();
+
+  // Ordenar ítems por prioridad de status
+  const sortedItems = useMemo(() => {
+    const items: ItemInv[] = realInventarioData?.existencias ?? [];
+    return [...items].sort((a, b) => {
+      const sa = getPisoStatus(a);
+      const sb = getPisoStatus(b);
+      return getStatusPriority(sa) - getStatusPriority(sb);
+    });
+  }, [realInventarioData]);
 
   // Atajo de teclado (Ctrl + Y) para abrir ModalConfig
   useEffect(() => {
@@ -124,15 +149,18 @@ export function IndexPage() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onOpen]);
 
-  // Ordenar ítems por prioridad de status
-  const sortedItems = useMemo(() => {
-    const items: ItemInv[] = realInventarioData?.existencias ?? [];
-    return [...items].sort((a, b) => {
-      const sa = getPisoStatus(a);
-      const sb = getPisoStatus(b);
-      return getStatusPriority(sa) - getStatusPriority(sb);
-    });
-  }, [realInventarioData]);
+  // Al cambiar sucursal, limpiamos el input visual de máximo general
+  useEffect(() => {
+    setGlobalMaxInput("");
+  }, [selectedSuc]);
+
+  // Handler para el input general que actualiza todos los máximos de la sucursal actual
+  const handleGlobalMaxChange = (value: string) => {
+    setGlobalMaxInput(value);
+    const num = parseFloat(value);
+    if (Number.isNaN(num) || num < 0) return;
+    setGlobalMaximosForItems(sortedItems, num);
+  };
 
   return (
     <DefaultLayout>
@@ -144,12 +172,31 @@ export function IndexPage() {
           <h1 className="text-center md:text-left font-bold text-2xl md:text-3xl text-white">
             Monitor Disprocar
           </h1>
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-neutral-200">Sucursal:</span>
-            <PopSelectSuc
-              selectedSuc={selectedSuc}
-              setSelectedSuc={setSelectedSuc}
-            />
+
+          <div className="flex flex-col md:flex-row items-center gap-4">
+            <div className="flex items-center gap-3">
+              <span className="text-sm text-neutral-200">Sucursal:</span>
+              <PopSelectSuc
+                selectedSuc={selectedSuc}
+                setSelectedSuc={setSelectedSuc}
+              />
+            </div>
+
+            <div className="flex items-center gap-3">
+              <span className="text-sm text-neutral-200">Máximo general:</span>
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                size="sm"
+                variant="bordered"
+                radius="sm"
+                className="w-28"
+                value={globalMaxInput}
+                onChange={(e) => handleGlobalMaxChange(e.target.value)}
+                aria-label="Máximo general para todos los productos de la sucursal"
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -158,11 +205,8 @@ export function IndexPage() {
       {loading && (
         <div className="flex flex-col items-center justify-center gap-2 my-6">
           <Spinner size="lg" />
-          <p className="text-center text-lg text-neutral-200">
-            Cargando inventario...
-          </p>
         </div>
-      )}
+      )} 
 
       {error && (
         <p className="text-center text-red-500 mb-4">
@@ -193,13 +237,18 @@ export function IndexPage() {
               sortedItems.map((item) => {
                 const status = getPisoStatus(item);
                 const statusClass = getStatusColorClass(status);
-                const maximo = maximos[item.maestro] ?? 0;
-                const diferencia = maximo - Number(item.existencia);
+
+                // clave única por sucursal + producto
+                const key = `${item.cod_suc}-${item.maestro}`;
+                const maximo = maximos[key] ?? 0;
+
+                const existenciaNum = Number(item.existencia) || 0;
+                const diferencia = maximo - existenciaNum;
                 const diffColor = getDiferenciaColor(diferencia);
 
                 return (
                   <div
-                    key={item.maestro}
+                    key={key}
                     className="grid grid-cols-1 md:grid-cols-8 gap-2 p-3 md:p-4 border-b border-neutral-800 hover:bg-neutral-800/70 transition-colors duration-150 odd:bg-neutral-900 even:bg-neutral-900/80 text-neutral-100"
                   >
                     {/* STATUS */}
@@ -222,18 +271,14 @@ export function IndexPage() {
 
                     {/* EXISTENCIA */}
                     <div className="flex justify-center items-center text-sm md:text-base font-medium">
-                      {item.existencia}
+                      {existenciaNum.toFixed(2)}
                     </div>
 
-                    {/* MÁXIMO (input HeroUI) */}
                     <div className="flex justify-center items-center">
                       <Input
-                        type="number"
-                        min={0}
-                        value={String(maximo)}
-                        onChange={(e) =>
-                          updateMaximo(item.maestro, e.target.value)
-                        }
+                        type="text"
+                        value={maximo.toString()}
+                        onChange={(e) => updateMaximo(key, e.target.value)}
                         className="w-24"
                         size="sm"
                         variant="bordered"
@@ -246,7 +291,7 @@ export function IndexPage() {
                     <div
                       className={`flex justify-center items-center text-sm md:text-base font-bold ${diffColor}`}
                     >
-                      {diferencia}
+                      {diferencia.toFixed(2)}
                     </div>
                   </div>
                 );
