@@ -1,10 +1,10 @@
-import { ListaDeSucursales } from "@/types";
+import { Sucursales } from "@/types";
 import { useEffect, useState } from "react";
 
 export function useFetchSuc() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<null | string>();
-  const [dataSucursales, setDataInventario] = useState<undefined | ListaDeSucursales>(
+  const [dataSucursales, setDataInventario] = useState<undefined | Sucursales>(
     undefined
   );
 

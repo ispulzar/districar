@@ -1,198 +1,71 @@
+import { useEffect, useMemo, useState } from "react";
+import { useDisclosure } from "@heroui/modal";
+import { Card, CardBody, CardHeader } from "@heroui/card";
+import { Input } from "@heroui/input";
+import { Spinner } from "@heroui/spinner";
+
+import DefaultLayout from "@/layouts/default";
 import { ModalConfig } from "@/components/ModalConfig";
 import PopSelectSuc from "@/components/PopSelectSuc";
 import { useFetchInventario } from "@/hooks/useFetchInvetario";
-import DefaultLayout from "@/layouts/default";
-import { useDisclosure } from "@heroui/modal";
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableColumn,
-  TableRow,
-  TableCell,
-} from "@heroui/table";
-import { useEffect, useMemo, useState } from "react";
 
-const dataInventarioEjemplo = {
-  items: [
-    {
-      descripcion: "Item 1",
-      piso: 0,
-      almacen: 15,
-      minimo: 5,
-      COD_NASA: 12345,
-    },
-    {
-      descripcion: "Item 2",
-      piso: 3,
-      almacen: 7,
-      minimo: 5,
-      COD_NASA: 67890,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11223,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11225,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11227,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11229,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11231,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11233,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11234,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11235,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11236,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11237,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11239,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11241,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11243,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11245,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11247,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11249,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 8,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11251,
-    },
-    {
-      descripcion: "Item 3",
-      piso: 0,
-      almacen: 8,
-      minimo: 2,
-      COD_NASA: 11253,
-    },
-  ],
-};
+// --- 1. TIPOS Y CONSTANTES ---
 
-type ItemInv = (typeof dataInventarioEjemplo.items)[number];
-
-function getPisoStatus(item: ItemInv): "red" | "yellow" | "green" {
-  const nivelPiso = item.minimo > 0 ? item.piso / item.minimo : 0;
-
-  if (item.piso === 0) return "red"; // 0%
-  if (item.piso < item.minimo && nivelPiso <= 0.5) return "yellow"; // <= 50% del mínimo
-  if (item.piso < item.minimo) return "yellow"; // debajo del mínimo
-  return "green"; // normal o por encima
+export interface ItemInv {
+  maestro: string;
+  descripcion: string;
+  cod_suc: string;
+  existencia: string;
 }
 
-function getStatusPriority(status: "red" | "yellow" | "green"): number {
-  if (status === "red") return 0; // primero
-  if (status === "yellow") return 1; // segundo
-  return 2; // tercero
-}
+type PisoStatus = "red" | "yellow" | "green";
 
 const MAXIMOS_STORAGE_KEY = "monitor_maximos";
+const BASE_EXISTENCIAS_URL =
+  "http://192.168.3.66:3000/api/existencias/sucursal";
 
-export function IndexPage() {
-  const { isOpen, onOpen, onOpenChange } = useDisclosure();
+// --- 2. HELPERS DE NEGOCIO ---
 
-  // Inicializar máximos desde localStorage
-  const [maximos, setMaximos] = useState<Record<number, number>>(() => {
+// Ahora el status solo depende de la existencia
+function getPisoStatus(item: ItemInv): PisoStatus {
+  if (Number(item.existencia) === 0) return "red";
+  // Si quieres un "amarillo" podrías meter un umbral fijo aquí
+  // por ejemplo: if (item.existencia > 0 && item.existencia <= 5) return "yellow";
+  return "green";
+}
+
+function getStatusPriority(status: PisoStatus): number {
+  if (status === "red") return 0;
+  if (status === "yellow") return 1;
+  return 2;
+}
+
+function getStatusColorClass(status: PisoStatus): string {
+  if (status === "red") return "bg-red-500";
+  if (status === "yellow") return "bg-yellow-500";
+  return "bg-green-500";
+}
+
+// Diferencia: máximo (usuario) - existencia
+function getDiferenciaColor(diferencia: number): string {
+  if (diferencia < 0) return "text-gray-600 font-semibold"; // existencia > máximo
+  if (diferencia === 0) return "text-green-600 font-semibold"; // en el máximo
+  return "text-red-600 font-bold"; // falta producto para llegar al máximo
+}
+
+// --- 3. HOOK PARA MANEJAR Y PERSISTIR MÁXIMOS ---
+
+function usePersistedMaximos() {
+  const [maximos, setMaximos] = useState<Record<string, number>>(() => {
+    if (typeof window === "undefined") return {};
     try {
-      const raw = localStorage.getItem(MAXIMOS_STORAGE_KEY);
+      const raw = window.localStorage.getItem(MAXIMOS_STORAGE_KEY);
       if (!raw) return {};
       const parsed = JSON.parse(raw) as Record<string, number>;
-      // Convertir claves string -> number
       const normalized: Record<number, number> = {};
       Object.entries(parsed).forEach(([k, v]) => {
         const numKey = Number(k);
-        if (!Number.isNaN(numKey)) {
-          normalized[numKey] = v;
-        }
+        if (!Number.isNaN(numKey)) normalized[numKey] = v;
       });
       return normalized;
     } catch {
@@ -200,18 +73,48 @@ export function IndexPage() {
     }
   });
 
-  // Guardar en localStorage cuando cambien los máximos
   useEffect(() => {
+    if (typeof window === "undefined") return;
     try {
-      localStorage.setItem(MAXIMOS_STORAGE_KEY, JSON.stringify(maximos));
+      window.localStorage.setItem(MAXIMOS_STORAGE_KEY, JSON.stringify(maximos));
     } catch {
-      // ignorar errores de almacenamiento
+      // Ignorar errores de localStorage
     }
   }, [maximos]);
 
+  const updateMaximo = (cod: string, value: string) => {
+    const num = parseInt(value, 10);
+    if (Number.isNaN(num) || num < 0) return;
+    setMaximos((prev) => ({ ...prev, [cod]: num }));
+  };
+
+  return { maximos, updateMaximo };
+}
+
+// --- 4. COMPONENTE PRINCIPAL ---
+
+export function IndexPage() {
+  const { isOpen, onOpen, onOpenChange } = useDisclosure();
+  const [selectedSuc, setSelectedSuc] = useState<string>("");
+
+  // URL dinámica según sucursal seleccionada
+  const inventarioUrl = useMemo(() => {
+    if (!selectedSuc) return `${BASE_EXISTENCIAS_URL}`; // opcional: URL por defecto
+    return `${BASE_EXISTENCIAS_URL}/${selectedSuc}`;
+  }, [selectedSuc]);
+
+  const {
+    dataInventario: realInventarioData,
+    loading,
+    error,
+  } = useFetchInventario(inventarioUrl);
+
+  const { maximos, updateMaximo } = usePersistedMaximos();
+
+  // Atajo de teclado (Ctrl + Y) para abrir ModalConfig
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey && event.key === "y") {
+      if (event.ctrlKey && event.key.toLowerCase() === "y") {
         event.preventDefault();
         onOpen();
       }
@@ -221,118 +124,139 @@ export function IndexPage() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onOpen]);
 
-  const { loading, error } = useFetchInventario("localhost:3000/inventario");
-
+  // Ordenar ítems por prioridad de status
   const sortedItems = useMemo(() => {
-    // 1️⃣ obtener datos reales del hook
-    const items = dataInventarioEjemplo?.items ?? [];
-
-    // 2️⃣ copia para ordenar
-    const copy = [...items];
-
-    // 3️⃣ ordenar según estatus
-    copy.sort((a, b) => {
+    const items: ItemInv[] = realInventarioData?.existencias ?? [];
+    return [...items].sort((a, b) => {
       const sa = getPisoStatus(a);
       const sb = getPisoStatus(b);
       return getStatusPriority(sa) - getStatusPriority(sb);
     });
-
-    return copy;
-  }, [dataInventarioEjemplo]); // 👈 ahora se actualiza cuando llegan datos nuevos
-
-  const handleMaximoChange = (cod: number, value: string) => {
-    const num = Number(value);
-    setMaximos((prev) => ({
-      ...prev,
-      [cod]: Number.isNaN(num) ? 0 : num,
-    }));
-  };
+  }, [realInventarioData]);
 
   return (
     <DefaultLayout>
       <ModalConfig isOpen={isOpen} onOpenChange={onOpenChange} />
 
+      {/* HEADER PRINCIPAL */}
       <div className="w-full mb-8">
-        <p className="text-center font-bold text-3xl">
-          Monitor Disprocar
-          <PopSelectSuc />
-        </p>
+        <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+          <h1 className="text-center md:text-left font-bold text-2xl md:text-3xl text-white">
+            Monitor Disprocar
+          </h1>
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-neutral-200">Sucursal:</span>
+            <PopSelectSuc
+              selectedSuc={selectedSuc}
+              setSelectedSuc={setSelectedSuc}
+            />
+          </div>
+        </div>
       </div>
 
-      {/* {loading && <p>Loading...</p>}
-      {error && <p>Error: {error}</p>} */}
+      {/* ESTADOS DE CARGA / ERROR */}
+      {loading && (
+        <div className="flex flex-col items-center justify-center gap-2 my-6">
+          <Spinner size="lg" />
+          <p className="text-center text-lg text-neutral-200">
+            Cargando inventario...
+          </p>
+        </div>
+      )}
 
-      <Table
-        isVirtualized
-        isHeaderSticky
-        aria-label="Inventario"
-        maxTableHeight={600}
-        rowHeight={40}
-        className="font-bold rounded-xl shadow-lg overflow-hidden"
-      >
-        <TableHeader>
-          <TableColumn width={200} className="text-center font-bold">
-            CÓDIGO
-          </TableColumn>
-          <TableColumn width={700} className="text-center font-bold">
-            DESCRIPCIÓN
-          </TableColumn>
-          <TableColumn width={120} className="text-center font-bold">
-            PISO DE VENTA
-          </TableColumn>
-          <TableColumn width={120} className="text-center font-bold">
-            MÁXIMO
-          </TableColumn>
-          <TableColumn width={120} className="text-center font-bold">
-            DIFERENCIA
-          </TableColumn>
-        </TableHeader>
+      {error && (
+        <p className="text-center text-red-500 mb-4">
+          Error al cargar inventario: {error}
+        </p>
+      )}
 
-        <TableBody items={sortedItems} emptyContent="No hay datos disponibles">
-          {(item) => {
-            const maximo = maximos[item.COD_NASA] ?? 0;
-            const diferencia = maximo - item.piso;
+      {/* CARD PRINCIPAL */}
+      <Card className="w-full mx-auto rounded-xl border border-neutral-800 bg-neutral-900/70 backdrop-blur">
+        <CardHeader className="sticky top-0 z-10 bg-neutral-900/80 border-b border-neutral-800">
+          <div className="grid grid-cols-1 md:grid-cols-8 gap-2 w-full text-xs md:text-sm font-semibold text-neutral-200 uppercase tracking-wide">
+            <div className="col-span-1 text-center">Status</div>
+            <div className="col-span-1 text-center">Código</div>
+            <div className="col-span-3 text-left">Descripción</div>
+            <div className="col-span-1 text-center">Existencia</div>
+            <div className="col-span-1 text-center">Máximo</div>
+            <div className="col-span-1 text-center">Diferencia</div>
+          </div>
+        </CardHeader>
 
-            let diffColor = "text-green-600";
-            if (diferencia <= 0) {
-              diffColor = "text-red-600 font-bold";
-            } else if (diferencia > 0 && diferencia <= item.minimo) {
-              diffColor = "text-yellow-500 font-bold";
-            } else if (diferencia > item.minimo) {
-              diffColor = "text-green-600 font-bold";
-            }
+        <CardBody className="p-0">
+          <div className="max-h-[600px] overflow-y-auto">
+            {sortedItems.length === 0 && !loading ? (
+              <div className="p-12 text-center text-neutral-500">
+                No hay datos disponibles para la sucursal seleccionada.
+              </div>
+            ) : (
+              sortedItems.map((item) => {
+                const status = getPisoStatus(item);
+                const statusClass = getStatusColorClass(status);
+                const maximo = maximos[item.maestro] ?? 0;
+                const diferencia = maximo - Number(item.existencia);
+                const diffColor = getDiferenciaColor(diferencia);
 
-            return (
-              <TableRow
-                key={item.COD_NASA}
-                className="odd:bg-neutral-100 even:bg-neutral-200 hover:bg-neutral-300 transition-colors"
-              >
-                <TableCell className="font-semibold text-center">
-                  {item.COD_NASA}
-                </TableCell>
+                return (
+                  <div
+                    key={item.maestro}
+                    className="grid grid-cols-1 md:grid-cols-8 gap-2 p-3 md:p-4 border-b border-neutral-800 hover:bg-neutral-800/70 transition-colors duration-150 odd:bg-neutral-900 even:bg-neutral-900/80 text-neutral-100"
+                  >
+                    {/* STATUS */}
+                    <div className="flex justify-center items-center">
+                      <span
+                        className={`w-4 h-4 rounded-full ${statusClass}`}
+                        title={`Estatus existencia: ${status.toUpperCase()}`}
+                      />
+                    </div>
 
-                <TableCell>{item.descripcion}</TableCell>
+                    {/* CÓDIGO */}
+                    <div className="flex justify-center items-center text-sm md:text-base font-semibold">
+                      {item.maestro}
+                    </div>
 
-                <TableCell className="text-center">{item.piso}</TableCell>
+                    {/* DESCRIPCIÓN */}
+                    <div className="col-span-3 flex items-center text-sm md:text-base">
+                      <span className="line-clamp-2">{item.descripcion}</span>
+                    </div>
 
-                <TableCell className="text-center">
-                  <input
-                    type="number"
-                    className="w-20 text-center border rounded px-1 py-0.5 text-sm"
-                    onChange={(e) =>
-                      handleMaximoChange(item.COD_NASA, e.target.value)
-                    }
-                  />
-                </TableCell>
+                    {/* EXISTENCIA */}
+                    <div className="flex justify-center items-center text-sm md:text-base font-medium">
+                      {item.existencia}
+                    </div>
 
-                <TableCell className={`text-center ${diffColor}`}>
-                  {Number.isNaN(diferencia) ? "-" : diferencia}
-                </TableCell>
-              </TableRow>
-            );
-          }}
-        </TableBody>
-      </Table>
+                    {/* MÁXIMO (input HeroUI) */}
+                    <div className="flex justify-center items-center">
+                      <Input
+                        type="number"
+                        min={0}
+                        value={String(maximo)}
+                        onChange={(e) =>
+                          updateMaximo(item.maestro, e.target.value)
+                        }
+                        className="w-24"
+                        size="sm"
+                        variant="bordered"
+                        radius="sm"
+                        aria-label={`Máximo para código ${item.maestro}`}
+                      />
+                    </div>
+
+                    {/* DIFERENCIA */}
+                    <div
+                      className={`flex justify-center items-center text-sm md:text-base font-bold ${diffColor}`}
+                    >
+                      {diferencia}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </CardBody>
+      </Card>
     </DefaultLayout>
   );
 }
+
+export default IndexPage;
